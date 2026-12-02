@@ -189,3 +189,19 @@ func TestRateLimiterForgetsOldHits(t *testing.T) {
 		t.Error("после окна лимит должен обнуляться")
 	}
 }
+
+func TestRateLimiterSweepsInactiveUsers(t *testing.T) {
+	limiter := newRateLimiter(1, time.Minute)
+	now := time.Now()
+	limiter.hits[1] = []time.Time{now.Add(-2 * time.Minute)}
+	limiter.hits[2] = []time.Time{now}
+	if !limiter.allow(3) {
+		t.Fatal("new user denied")
+	}
+	if _, found := limiter.hits[1]; found {
+		t.Fatal("expired user retained")
+	}
+	if limiter.allow(2) {
+		t.Fatal("active user lost their quota")
+	}
+}

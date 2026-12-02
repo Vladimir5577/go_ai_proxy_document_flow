@@ -14,10 +14,11 @@ import (
 // сервиса отдельно и сбрасывается при перезапуске. Сейчас контейнер один,
 // а если появится второй — переносить счётчик в Redis.
 type rateLimiter struct {
-	mu     sync.Mutex
-	hits   map[int64][]time.Time
-	limit  int
-	window time.Duration
+	mu        sync.Mutex
+	hits      map[int64][]time.Time
+	limit     int
+	window    time.Duration
+	nextSweep time.Time
 }
 
 func newRateLimiter(limit int, window time.Duration) *rateLimiter {
@@ -40,7 +41,15 @@ func (l *rateLimiter) allow(userID int64) bool {
 	now := time.Now()
 	deadline := now.Add(-l.window)
 
-	// Заодно выкидываем протухшие метки: без этого map растёт бесконечно.
+	if !now.Before(l.nextSweep) {
+		for id, hits := range l.hits {
+			if len(hits) == 0 || !hits[len(hits)-1].After(deadline) {
+				delete(l.hits, id)
+			}
+		}
+		l.nextSweep = now.Add(l.window)
+	}
+
 	fresh := l.hits[userID][:0]
 	for _, hit := range l.hits[userID] {
 		if hit.After(deadline) {
